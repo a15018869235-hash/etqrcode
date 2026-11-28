@@ -216,11 +216,72 @@
       '<button class="btn small danger" data-truck-delete="' + esc(order.id) + '">移除訂單</button></div></article>';
   }
 
+  const orderAlerts = new Map();
+  let orderAudio;
+
+  function scanOrderAlerts(board, rows, silent = false) {
+    const seen = orderAlerts.get(board) || new Set();
+    const initialized = orderAlerts.has(board);
+    let hasNew = false;
+    for (const order of grouped(rows)) {
+      if (board === '/kitchen' && order.status !== 'paid' && order.preorder_channel !== 'phone') continue;
+      if (initialized && !seen.has(order.id) && order.lines.some(line => !Number(line.served))) hasNew = true;
+      seen.add(order.id);
+    }
+    orderAlerts.set(board, seen);
+    if (hasNew && !silent) playOrderDing();
+  }
+  window.seedOrderAlerts = (board, rows) => scanOrderAlerts(board, rows, true);
+
+  function playOrderDing() {
+    if (orderAudio?.state !== 'running') return;
+    const start = orderAudio.currentTime + 0.02;
+    [784, 523.25].forEach((frequency, index) => {
+      const note = orderAudio.createOscillator();
+      const volume = orderAudio.createGain();
+      const at = start + index * 0.19;
+      note.type = 'sine';
+      note.frequency.value = frequency;
+      volume.gain.setValueAtTime(0.001, at);
+      volume.gain.exponentialRampToValueAtTime(0.32, at + 0.016);
+      volume.gain.exponentialRampToValueAtTime(0.001, at + 0.38);
+      note.connect(volume);
+      volume.connect(orderAudio.destination);
+      note.start(at);
+      note.stop(at + 0.39);
+    });
+  }
+
+  function updateOrderAudioButton() {
+    const button = document.querySelector('[data-order-audio]');
+    if (!button) return;
+    const enabled = orderAudio?.state === 'running';
+    button.textContent = enabled ? '試聽提示音' : '啟用提示音';
+  }
+
+  document.addEventListener('click', async event => {
+    if (!event.isTrusted || (path !== '/cashier' && path !== '/kitchen')) return;
+    const test = event.target.closest('[data-order-audio]');
+    const Audio = window.AudioContext || window.webkitAudioContext;
+    if (!Audio || (!test && orderAudio?.state === 'running')) return;
+    try {
+      if (!orderAudio) {
+        orderAudio = new Audio();
+        orderAudio.addEventListener('statechange', updateOrderAudioButton);
+      }
+      if (orderAudio.state !== 'running') await orderAudio.resume();
+      updateOrderAudioButton();
+      if (test) playOrderDing();
+    } catch {
+      if (test) toast('目前無法播放提示音。');
+    }
+  }, true);
+
   function orderBoard(kitchenView) {
     const orders=latestOrders(kitchenView);
     const title=kitchenView?'廚房出餐':'前台結帳';
     const emptyText=kitchenView?'付款確認後，廚房訂單會顯示在這裡。':'客人送出訂單後會顯示在這裡。';
-    return pageTop(title,'最新訂單固定顯示在第一格，畫面保留最近 10 張。','<span class="pill">目前 ' + orders.length + ' / 10 張</span>') +
+    return pageTop(title,'最新訂單固定顯示在第一格，畫面保留最近 10 張。','<div class="actions"><button class="btn secondary small" type="button" data-order-audio>' + (orderAudio?.state === 'running' ? '試聽提示音' : '啟用提示音') + '</button> <span class="pill">目前 ' + orders.length + ' / 10 張</span></div>') +
       '<div class="truck-orders">' + (orders.length ? orders.map(o=>orderCard(o,kitchenView)).join('') : '<div class="panel empty truck-empty"><span class="empty-icon">🍲</span><h3>目前沒有訂單</h3>' + emptyText + '</div>') + '</div>';
   }
   cashier = () => orderBoard(false);
@@ -237,7 +298,10 @@
     if (polling || (path !== '/' && !state.role)) return; polling=true;
     try {
       if (path==='/cashier' || path==='/kitchen') {
+        const board=path;
         const result=await api('/api/board');
+        if (path!==board || !state.role) return;
+        scanOrderAlerts(board,result.rows);
         if (JSON.stringify(result.rows)!==JSON.stringify(state.rows)) { state.rows=result.rows; if(!$('#modal').innerHTML) render(); }
       } else if (path==='/') {
         await refreshPickupStatus();
