@@ -1,0 +1,5 @@
+project_id = "etqrcode"
+
+# Guest ordering uses the project's publishable key. Staff routes validate staff sessions.
+[functions.ordering]
+verify_jwt = false
