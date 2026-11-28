@@ -148,7 +148,7 @@
       (state.drawer ? '<button class="link-button" data-action="drawer">關閉</button>' : '') +
       '</div>' +
       (state.cart.length ? state.cart.map((x, i) =>
-        '<div class="cart-item"><strong>' + esc(x.name) + (x.cut ? '・' + esc(x.cut) : '') + '</strong><div class="row"><div class="qty"><button aria-label="減少" data-qty="' + i + '" data-delta="-1">−</button><span>' + x.qty + '</span><button aria-label="增加" data-qty="' + i + '" data-delta="1">+</button></div><b>' + money(x.price * x.qty) + '</b></div><button class="link-button" data-note="' + i + '">' + (x.note ? '備註：' + esc(x.note) : '新增餐點備註') + '</button></div>'
+        '<div class="cart-item"><strong>' + esc(x.name) + (x.cut ? '・' + esc(x.cut) : '') + '</strong>' + packageSidesMarkup(x) + '<div class="row"><div class="qty"><button aria-label="減少" data-qty="' + i + '" data-delta="-1">−</button><span>' + x.qty + '</span><button aria-label="增加" data-qty="' + i + '" data-delta="1">+</button></div><b>' + money(x.price * x.qty) + '</b></div><button class="link-button" data-note="' + i + '">' + (x.note ? '備註：' + esc(x.note) : '新增餐點備註') + '</button></div>'
       ).join('') : '<div class="cart-empty"><span class="empty-icon">🍲</span><strong>還沒有選餐</strong>請從餐點清單加入餐點</div>') +
       diningControls() + '<div class="cart-total row"><span>合計</span><strong class="price">' + money(cartTotal()) + '</strong></div>' +
       '<button class="btn" data-action="submit" ' + (state.cloudReady === false || !diningReady() || !state.cart.length || busy || !state.online ? 'disabled' : '') + '>' + (busy ? '送單中…' : '送出訂單') + '</button>' +
@@ -156,6 +156,10 @@
       (state.cart.length ? '' : '');
   };
 
+  const headerSize = new ResizeObserver(entries => {
+    const height=entries[0].target.getBoundingClientRect().height;
+    document.documentElement.style.setProperty('--guest-header-height', height+'px');
+  });
   renderGuest = function () {
     document.body.classList.add('guest-ordering');
     const count = state.cart.reduce((sum, item) => sum + item.qty, 0);
@@ -169,26 +173,28 @@
       '<div class="menu-grid" id="menu-grid">' + foodCards() + '</div><p class="source-note">品項與價格依店內菜單。</p><footer class="developer-credit"><span>ET煙燻鹽水雞-東海店 QR 點餐・<a href="https://www.facebook.com/photo/?fbid=445980974217911&amp;set=a.445980934217915" target="_blank" rel="noopener">Facebook 店家照片</a>・<a href="https://www.google.com/maps/search/?api=1&amp;query=台中市龍井區新興路2號" target="_blank" rel="noopener">Google 地圖</a></span><span class="platform-credit"><img src="./platform-logo.svg" alt=""><strong>碼上有單數位整合</strong></span></footer></main>' +
       '<aside id="cart" class="cart ' + (state.drawer ? 'show' : '') + '">' + cartContent() + '</aside></div>' +
       '<button class="mobile-cart" data-action="drawer"><span>我的點餐清單・' + count + ' 項</span><strong>' + money(cartTotal()) + '</strong></button>';
+    headerSize.disconnect();
+    headerSize.observe(document.querySelector('.app-header'));
   };
 
   submitOrder = async function () {
     if (state.cloudReady === false || busy || !state.cart.length || !diningReady()) return;
     const dining = {dining_mode:diningMode, dining_table:diningMode === 'dine_in' ? Number(diningTable) : null};
     busy = true; renderGuest();
-    const orderItems = state.cart.map(x => ({ id:x.id, qty:x.qty, note:x.note || '', cut:x.cut, price:x.price }));
+    const orderItems = state.cart.map(x => ({ id:x.id, qty:x.qty, note:x.note || '', cut:x.cut, sideIds:x.sideIds, price:x.price }));
     try {
       const requestId = newId();
       const result = await api('/api/order', { requestId, items:orderItems, ...dining });
       rememberTicket(result.serial, requestId);
       diningMode = ''; diningTable = ''; state.cart = []; persist(); state.drawer = false;
       modal('<div class="truck-confirm"><h2>訂單已送出</h2><p>' + esc(diningLabel(dining)) + '</p><div>請記下您的取餐號碼</div><div class="truck-confirm-number">' + esc(String(result.serial).padStart(4,'0')) + '</div><hr>' +
-        orderItems.map(x => { const p=state.menu.find(y=>y.id===x.id); return '<div class="row"><span>' + esc(p?.name || '') + (x.cut ? '・' + esc(x.cut) : '') + ' × ' + x.qty + (x.note ? '<div class="note">' + esc(x.note) + '</div>' : '') + '</span><b>' + money((p?.price || x.price) * x.qty) + '</b></div>'; }).join('') +
+        orderItems.map(x => { const p=state.menu.find(y=>y.id===x.id); return '<div class="row"><span>' + esc(p?.name || '') + (x.cut ? '・' + esc(x.cut) : '') + ' × ' + x.qty + (x.note ? '<div class="note">' + esc(x.note) + '</div>' : '') + '</span><b>' + money(x.price * x.qty) + '</b></div>'; }).join('') +
         '<div class="row" style="margin-top:14px"><strong>合計</strong><strong>' + money(orderItems.reduce((sum,x)=>sum+x.price*x.qty,0)) + '</strong></div><p class="checkout-reminder">訂單待付款／待櫃檯確認；確認收款後廚房才會出單</p></div><div class="modal-actions"><button class="btn" data-action="close">完成</button></div>');
     } catch (error) {
       toast(error.message);
       if (error.status === 409) {
         const latest=await api('/api/menu'); state.menu=latest.menu;
-        state.cart=state.cart.map(x=>({...x,price:latest.menu.find(p=>p.id===x.id)?.price ?? x.price})); persist();
+        refreshCartPrices(latest.menu);
       }
     } finally { busy=false; renderGuest(); }
   };
