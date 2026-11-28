@@ -1,5 +1,5 @@
 // These are public application settings. No backend secrets belong in this file.
-const CLOUD_CONFIG={supabaseUrl:'',publishableKey:'',functionName:'ordering'};
+const CLOUD_CONFIG={supabaseUrl:'https://nsfnzailatackluzpsez.supabase.co',publishableKey:'sb_publishable_HJN8f9CO7x-6knrb9WFVJw_namnT_fJ',functionName:'ordering'};
 const cloudConfigured = /^https:\/\/(?!peixlsbccbwhohbiyrva\.)[a-z0-9]+\.supabase\.co$/.test(CLOUD_CONFIG.supabaseUrl)
  && /^sb_publishable_[A-Za-z0-9_-]+$/.test(CLOUD_CONFIG.publishableKey);
 const staffSessionKey='et-donghai-cloud-staff-v1';
