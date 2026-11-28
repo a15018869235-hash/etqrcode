@@ -68,9 +68,12 @@ async function preorderApi(req,db,u,b,role,env){
    const product=products.find(p=>p.id===item.id);
    if(!product||!product.available)fail('餐點已停售，請重新選擇。');
    if(!Number.isInteger(item.qty)||item.qty<1||item.qty>20)fail('每項數量需為 1–20。');
-   if(item.price!==product.price)fail('餐點價格已更新，請重新確認。',409);
-   const note=String(item.note||'').trim();if(note.length>200)fail('備註最多 200 字。');
-   return {id:b.requestId+'-'+index,product,qty:item.qty,note};
+   const cost=ET_PACKAGE_PRICE(product,products,item.sideIds);
+   if(cost.error)fail(cost.error);
+   if(item.price!==cost.price)fail('餐點價格已更新，請重新確認。',409);
+   const selected=cost.sides.length?'加選：'+cost.sides.map(side=>side.name).join('、'):'';
+   const note=[lineNote(product,item),selected].filter(Boolean).join('；');
+   return {id:b.requestId+'-'+index,product:{...product,price:cost.price},qty:item.qty,note};
   });
   const tableNo=10+slot;
   const last=await db.prepare('SELECT COALESCE(MAX(generation),0) AS generation FROM bills WHERE table_no=?').bind(tableNo).first();
