@@ -233,47 +233,73 @@
   }
   window.seedOrderAlerts = (board, rows) => scanOrderAlerts(board, rows, true);
 
-  function playOrderDing() {
-    if (orderAudio?.state !== 'running') return;
-    const start = orderAudio.currentTime + 0.02;
-    [784, 523.25].forEach((frequency, index) => {
-      const note = orderAudio.createOscillator();
-      const volume = orderAudio.createGain();
-      const at = start + index * 0.19;
-      note.type = 'sine';
-      note.frequency.value = frequency;
-      volume.gain.setValueAtTime(0.001, at);
-      volume.gain.exponentialRampToValueAtTime(0.32, at + 0.016);
-      volume.gain.exponentialRampToValueAtTime(0.001, at + 0.38);
-      note.connect(volume);
-      volume.connect(orderAudio.destination);
-      note.start(at);
-      note.stop(at + 0.39);
-    });
+  const audioPreferenceKey = 'et-donghai-order-sound';
+  let orderSoundEnabled = readOrderSoundPreference();
+  let orderSoundBuffer;
+  let playingOrderSound;
+
+  function readOrderSoundPreference() {
+    try { return localStorage.getItem(audioPreferenceKey) === 'on'; }
+    catch { return false; }
   }
 
-  function updateOrderAudioButton() {
-    const button = document.querySelector('[data-order-audio]');
-    if (!button) return;
-    const enabled = orderAudio?.state === 'running';
-    button.textContent = enabled ? '試聽提示音' : '啟用提示音';
+  function orderSoundLabel() {
+    return orderSoundEnabled ? '提示音：開' : '提示音：關';
+  }
+
+  function stopOrderSound() {
+    if (!playingOrderSound) return;
+    playingOrderSound.stop();
+    playingOrderSound = null;
+  }
+
+  async function playOrderDing() {
+    if (!orderSoundEnabled || orderAudio?.state !== 'running') return;
+    try {
+      if (!orderSoundBuffer) {
+        orderSoundBuffer = fetch(new URL('Ring06.wav', rootUrl))
+          .then(response => {
+            if (!response.ok) throw Error('Ring06 unavailable');
+            return response.arrayBuffer();
+          })
+          .then(bytes => orderAudio.decodeAudioData(bytes))
+          .catch(error => { orderSoundBuffer = null; throw error; });
+      }
+      const buffer = await orderSoundBuffer;
+      if (!orderSoundEnabled || orderAudio.state !== 'running' || !['/cashier','/kitchen'].includes(path)) return;
+      stopOrderSound();
+      const source = orderAudio.createBufferSource();
+      source.buffer = buffer;
+      source.connect(orderAudio.destination);
+      source.onended = () => { if (playingOrderSound === source) playingOrderSound = null; };
+      playingOrderSound = source;
+      source.start();
+    } catch {
+      if (orderSoundEnabled) toast('目前無法播放提示音。');
+    }
   }
 
   document.addEventListener('click', async event => {
-    if (!event.isTrusted || (path !== '/cashier' && path !== '/kitchen')) return;
-    const test = event.target.closest('[data-order-audio]');
-    const Audio = window.AudioContext || window.webkitAudioContext;
-    if (!Audio || (!test && orderAudio?.state === 'running')) return;
+    if (!event.isTrusted || !['/cashier','/kitchen'].includes(path)) return;
+    const toggle = event.target.closest('[data-order-audio]');
+    if (toggle) {
+      orderSoundEnabled = !orderSoundEnabled;
+      try { localStorage.setItem(audioPreferenceKey, orderSoundEnabled ? 'on' : 'off'); } catch {}
+      toggle.textContent = orderSoundLabel();
+      toggle.setAttribute('aria-pressed', String(orderSoundEnabled));
+    }
+    if (!orderSoundEnabled) {
+      stopOrderSound();
+      return;
+    }
+    if (orderAudio?.state === 'running' && !toggle) return;
     try {
-      if (!orderAudio) {
-        orderAudio = new Audio();
-        orderAudio.addEventListener('statechange', updateOrderAudioButton);
-      }
+      const Audio = window.AudioContext || window.webkitAudioContext;
+      if (!orderAudio) orderAudio = new Audio();
       if (orderAudio.state !== 'running') await orderAudio.resume();
-      updateOrderAudioButton();
-      if (test) playOrderDing();
+      if (toggle) await playOrderDing();
     } catch {
-      if (test) toast('目前無法播放提示音。');
+      if (toggle && orderSoundEnabled) toast('目前無法播放提示音。');
     }
   }, true);
 
@@ -281,7 +307,7 @@
     const orders=latestOrders(kitchenView);
     const title=kitchenView?'廚房出餐':'前台結帳';
     const emptyText=kitchenView?'付款確認後，廚房訂單會顯示在這裡。':'客人送出訂單後會顯示在這裡。';
-    return pageTop(title,'最新訂單固定顯示在第一格，畫面保留最近 10 張。','<div class="actions"><button class="btn secondary small" type="button" data-order-audio>' + (orderAudio?.state === 'running' ? '試聽提示音' : '啟用提示音') + '</button> <span class="pill">目前 ' + orders.length + ' / 10 張</span></div>') +
+    return pageTop(title,'最新訂單固定顯示在第一格，畫面保留最近 10 張。','<div class="actions"><button class="btn secondary small" type="button" data-order-audio aria-pressed="' + orderSoundEnabled + '">' + orderSoundLabel() + '</button> <span class="pill">目前 ' + orders.length + ' / 10 張</span></div>') +
       '<div class="truck-orders">' + (orders.length ? orders.map(o=>orderCard(o,kitchenView)).join('') : '<div class="panel empty truck-empty"><span class="empty-icon">🍲</span><h3>目前沒有訂單</h3>' + emptyText + '</div>') + '</div>';
   }
   cashier = () => orderBoard(false);
