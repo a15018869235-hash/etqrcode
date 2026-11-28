@@ -473,3 +473,27 @@ globalThis.ET_MENU = [
   }
 ];
 globalThis.ET_CATEGORIES = ["套餐", "任選單點", "雞肉", "單點"];
+
+
+// Package pricing is shared by the guest UI and the order API.
+const packageLimits = {
+  'et-a':5,'et-a-smoked':5,'et-b':6,'et-b-smoked':6,
+  'et-c':3,'et-c-smoked':3,'et-d':3,'et-d-smoked':3,'et-mixed-a':5
+};
+globalThis.ET_PACKAGE_RULE = id => id === 'et-pick-six'
+  ? {count:6, fixed:true}
+  : packageLimits[id] ? {count:packageLimits[id], fixed:false} : null;
+
+globalThis.ET_PACKAGE_PRICE = (product, products, selected = []) => {
+  const rule = ET_PACKAGE_RULE(product.id);
+  if (!Array.isArray(selected) || new Set(selected).size !== selected.length ||
+      (rule?.fixed ? selected.length !== 6 : !rule && selected.length)) {
+    return {error:rule?.fixed ? '請選擇 6 樣 25 元以下的單點。' : '加選餐點格式不正確。'};
+  }
+  const sides = selected.map(id => products.find(item => item.id === id &&
+    item.category === '單點' && item.available && (!rule?.fixed || item.price <= 25)));
+  if (sides.some(side => !side)) return {error:'加選餐點已停售或不符優惠，請重新選擇。'};
+  const discount = rule && !rule.fixed ? Math.min(rule.count, sides.filter(side => side.price === 20).length) * 20 : 0;
+  const surcharge = rule?.fixed ? 0 : sides.reduce((sum, side) => sum + side.price, 0) - discount;
+  return {price:product.price+surcharge, surcharge, sides};
+};
