@@ -84,7 +84,7 @@ globalThis.ET_MENU = [
     "name": "任選5樣單點",
     "category": "任選單點",
     "price": 130,
-    "description": "",
+    "description": "含5樣20元單點，超額或其他價位按原價加收。",
     "available": true
   },
   {
@@ -478,7 +478,7 @@ globalThis.ET_CATEGORIES = ["套餐", "任選單點", "雞肉", "單點"];
 // Package pricing is shared by the guest UI and the order API.
 const packageLimits = {
   'et-a':5,'et-a-smoked':5,'et-b':6,'et-b-smoked':6,
-  'et-c':3,'et-c-smoked':3,'et-d':3,'et-d-smoked':3,'et-mixed-a':5
+  'et-c':3,'et-c-smoked':3,'et-d':3,'et-d-smoked':3,'et-mixed-a':5,'et-pick-five':5
 };
 globalThis.ET_PACKAGE_RULE = id => id === 'et-pick-six'
   ? {count:6, fixed:true}
