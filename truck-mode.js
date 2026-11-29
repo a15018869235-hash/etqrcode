@@ -21,6 +21,9 @@
     .platform-credit{display:flex;justify-content:center;align-items:center;gap:8px;margin-top:12px;color:var(--green);font-size:14px;font-weight:700}
     .platform-credit img{width:30px;height:30px;object-fit:contain}
     .pickup-header-group{display:flex;flex-direction:column;align-items:flex-end;gap:3px;max-width:min(100%,420px)}
+    .pickup-display{flex-wrap:wrap;justify-content:flex-end}
+    .pickup-display .pickup-payment{flex-basis:100%;text-align:right;font-size:12px;font-weight:700;line-height:1.3}
+    .pickup-display .pickup-payment.paid{color:#25633c}
     .pickup-reminder{display:block;color:#b42318;font-size:12px;font-weight:700;line-height:1.35;text-align:right;white-space:normal}
   `;
   document.head.appendChild(style);
@@ -31,6 +34,7 @@
   let latestTicket = 0;
   let latestRequestId = '';
   let readyForPickup = false;
+  let paymentStatus = '';
   const alertedTickets = new Set();
 
   function clearOldTickets() {
@@ -40,7 +44,7 @@
       latestDate = date;
       latestTicket = 0;
       latestRequestId = '';
-      readyForPickup = false;
+      readyForPickup = false; paymentStatus = '';
     }
     try {
       for (let i = localStorage.length - 1; i >= 0; i--) {
@@ -56,19 +60,20 @@
   function loadTicket() {
     try {
       const raw = localStorage.getItem(clearOldTickets());
-      if (!raw) { latestTicket = 0; latestRequestId = ''; readyForPickup = false; return; }
+      if (!raw) { latestTicket = 0; latestRequestId = ''; readyForPickup = false; paymentStatus = ''; return; }
       const value = JSON.parse(raw);
       if (value && typeof value === 'object') {
         latestTicket = Number(value.serial) || 0;
         latestRequestId = typeof value.requestId === 'string' ? value.requestId : '';
         readyForPickup = value.ready === true;
+        paymentStatus = readyForPickup || value.paymentStatus === 'paid' ? 'paid' : value.paymentStatus === 'open' ? 'open' : '';
         if (latestRequestId && (value.notified === true || readyForPickup)) alertedTickets.add(latestRequestId);
       } else {
         latestTicket = Number(value) || 0;
         latestRequestId = '';
-        readyForPickup = false;
+        readyForPickup = false; paymentStatus = '';
       }
-    } catch { latestTicket = 0; latestRequestId = ''; readyForPickup = false; }
+    } catch { latestTicket = 0; latestRequestId = ''; readyForPickup = false; paymentStatus = ''; }
   }
   loadTicket();
 
@@ -78,14 +83,19 @@
     latestTicket = serial;
     latestRequestId = requestId;
     readyForPickup = false;
-    try { localStorage.setItem(key, JSON.stringify({serial, requestId, ready:false, day:latestDate})); } catch {}
+    paymentStatus = 'open';
+    try { localStorage.setItem(key, JSON.stringify({serial, requestId, ready:false, paymentStatus, day:latestDate})); } catch {}
   }
 
   function savedTicket() { loadTicket(); return latestTicket; }
+  function pickupDisplayState() { return [latestTicket,paymentStatus,readyForPickup].join(':'); }
   function pickupMarkup() {
     const serial = savedTicket();
-    const stateText = serial ? (readyForPickup ? '可取餐' : '製作中') : '送單後顯示';
-    return '<div class="pickup-display ' + (readyForPickup ? 'pickup-ready' : '') + '" aria-live="polite"><span>你的單號</span><strong>' + (serial ? String(serial).padStart(4, '0') : '—') + '</strong><small>' + stateText + '</small></div>';
+    const stateText = !serial ? '送單後顯示' : readyForPickup ? '可取餐' :
+      paymentStatus === 'paid' ? '製作中' : paymentStatus === 'open' ? '待付款' : '查詢中';
+    const payment = !serial ? '' : paymentStatus === 'paid' ? '已結帳' :
+      paymentStatus === 'open' ? '未結帳・請先至櫃檯結帳' : '結帳狀態查詢中';
+    return '<div class="pickup-display ' + (readyForPickup ? 'pickup-ready' : '') + '" data-ticket-state="' + pickupDisplayState() + '" aria-live="polite"><span>你的單號</span><strong>' + (serial ? String(serial).padStart(4, '0') : '—') + '</strong><small>' + stateText + '</small>' + (payment ? '<span class="pickup-payment'+(paymentStatus === 'paid' ? ' paid' : '')+'">'+payment+'</span>' : '') + '</div>';
   }
   function updatePickupMarkup() {
     const current = document.querySelector('.pickup-display');
@@ -131,13 +141,19 @@
       if (path !== '/' || requestId !== latestRequestId) return;
       const nextSerial = Number(result.serial), nextReady = result.ready === true;
       if (!Number.isSafeInteger(nextSerial) || nextSerial < 1) return;
-      if (nextSerial === latestTicket && nextReady === readyForPickup) return;
+      const nextPayment = nextReady || result.status === 'paid' ? 'paid' : result.status === 'open' ? 'open' : paymentStatus;
+      if (nextSerial === latestTicket && nextReady === readyForPickup && nextPayment === paymentStatus) {
+        const current = document.querySelector('.pickup-display');
+        if (current && current.dataset.ticketState !== pickupDisplayState()) updatePickupMarkup();
+        return;
+      }
       const notify = nextReady && !readyForPickup && !alertedTickets.has(requestId);
       if (nextReady) alertedTickets.add(requestId);
       latestTicket = nextSerial;
       readyForPickup = nextReady;
+      paymentStatus = nextPayment;
       try {
-        localStorage.setItem(clearOldTickets(), JSON.stringify({serial:nextSerial,requestId,ready:nextReady,notified:alertedTickets.has(requestId),day:latestDate}));
+        localStorage.setItem(clearOldTickets(), JSON.stringify({serial:nextSerial,requestId,ready:nextReady,paymentStatus:nextPayment,notified:alertedTickets.has(requestId),day:latestDate}));
       } catch {}
       updatePickupMarkup();
       if (notify) void alertPickupReady(requestId);
