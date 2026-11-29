@@ -31,6 +31,7 @@
   let latestTicket = 0;
   let latestRequestId = '';
   let readyForPickup = false;
+  const alertedTickets = new Set();
 
   function clearOldTickets() {
     const date = today();
@@ -61,6 +62,7 @@
         latestTicket = Number(value.serial) || 0;
         latestRequestId = typeof value.requestId === 'string' ? value.requestId : '';
         readyForPickup = value.ready === true;
+        if (latestRequestId && (value.notified === true || readyForPickup)) alertedTickets.add(latestRequestId);
       } else {
         latestTicket = Number(value) || 0;
         latestRequestId = '';
@@ -89,18 +91,56 @@
     const current = document.querySelector('.pickup-display');
     if (current) current.outerHTML = pickupMarkup();
   }
-  async function refreshPickupStatus() {
-    const serial = savedTicket();
-    if (!serial || !/^[a-zA-Z0-9-]{16,64}$/.test(latestRequestId)) return;
+  let pickupAudio;
+  let pickupSound;
+
+  document.addEventListener('click', event => {
+    if (!event.isTrusted || path !== '/') return;
+    const Audio = window.AudioContext || window.webkitAudioContext;
+    if (!Audio) return;
     try {
-      const result = await api('/api/order/status?requestId=' + encodeURIComponent(latestRequestId));
+      pickupAudio ??= new Audio();
+      if (pickupAudio.state !== 'running') pickupAudio.resume().catch(() => {});
+    } catch {}
+  }, true);
+
+  async function alertPickupReady(requestId) {
+    try { navigator.vibrate?.([180, 100, 180]); } catch {}
+    if (pickupAudio?.state !== 'running') return;
+    try {
+      pickupSound ??= fetch(new URL('Ring10.wav', rootUrl)).then(response => {
+        if (!response.ok) throw Error('Pickup sound unavailable');
+        return response.arrayBuffer();
+      }).then(bytes => pickupAudio.decodeAudioData(bytes))
+        .catch(error => { pickupSound = null; throw error; });
+      const buffer = await pickupSound;
+      if (path !== '/' || latestRequestId !== requestId || !readyForPickup || pickupAudio.state !== 'running') return;
+      const source = pickupAudio.createBufferSource();
+      source.buffer = buffer;
+      source.connect(pickupAudio.destination);
+      source.start();
+    } catch {}
+  }
+
+  async function refreshPickupStatus() {
+    const serial = savedTicket(), requestId = latestRequestId;
+    if (!serial || !/^[a-zA-Z0-9-]{16,64}$/.test(requestId)) return;
+    try {
+      const result = await api('/api/order/status?requestId=' + encodeURIComponent(requestId));
+      savedTicket();
+      if (path !== '/' || requestId !== latestRequestId) return;
       const nextSerial = Number(result.serial), nextReady = result.ready === true;
-      if (nextSerial !== latestTicket || nextReady !== readyForPickup) {
-        latestTicket = nextSerial;
-        readyForPickup = nextReady;
-        localStorage.setItem(clearOldTickets(), JSON.stringify({serial:latestTicket,requestId:latestRequestId,ready:readyForPickup,day:latestDate}));
-        updatePickupMarkup();
-      }
+      if (!Number.isSafeInteger(nextSerial) || nextSerial < 1) return;
+      if (nextSerial === latestTicket && nextReady === readyForPickup) return;
+      const notify = nextReady && !readyForPickup && !alertedTickets.has(requestId);
+      if (nextReady) alertedTickets.add(requestId);
+      latestTicket = nextSerial;
+      readyForPickup = nextReady;
+      try {
+        localStorage.setItem(clearOldTickets(), JSON.stringify({serial:nextSerial,requestId,ready:nextReady,notified:alertedTickets.has(requestId),day:latestDate}));
+      } catch {}
+      updatePickupMarkup();
+      if (notify) void alertPickupReady(requestId);
     } catch {}
   }
 
