@@ -219,11 +219,15 @@ async function api(req,env,u){
  if(path==='/api/order/status'&&req.method==='GET'){const requestId=String(u.searchParams.get('requestId')||'');if(!/^[a-zA-Z0-9-]{16,64}$/.test(requestId))fail('取餐資料錯誤。');const row=await db.prepare('SELECT b.serial,b.status,COUNT(l.id) AS line_count,SUM(CASE WHEN l.served=1 THEN 1 ELSE 0 END) AS served_count FROM lines source JOIN bills b ON b.id=source.bill_id JOIN lines l ON l.bill_id=b.id WHERE source.id LIKE ? GROUP BY b.id').bind(requestId+'-%').first();if(!row)fail('找不到此取餐號碼。',404);const lineCount=Number(row.line_count),servedCount=Number(row.served_count);return json({serial:Number(row.serial),status:row.status,ready:row.status==='paid'&&lineCount>0&&lineCount===servedCount});} if(path==='/api/order'&&req.method==='POST'){
   if(!['takeaway','dine_in'].includes(b.dining_mode))fail('請選擇內用或外帶。');
   if(b.dining_mode==='dine_in' && (!Number.isInteger(b.dining_table)||b.dining_table<1||b.dining_table>2147483647))fail('請填寫有效的內用桌號。');
+  if (b.spice != null && !['辣', '不辣'].includes(b.spice)) fail('口味選擇錯誤。');
+  if (b.lemon != null && typeof b.lemon !== 'boolean') fail('檸檬選擇錯誤。');
+  const flavors = [b.spice, b.lemon ? '檸檬' : ''].filter(Boolean);
+  const flavorNote = flavors.length ? '口味：' + flavors.join('、') : '';
   if(b.dining_mode==='takeaway' && b.dining_table!=null)fail('外帶不需桌號。');
   if(!/^[a-zA-Z0-9-]{16,64}$/.test(b.requestId||''))fail('缺少送單識別碼。');
   if(!Array.isArray(b.items)||!b.items.length||b.items.length>30)fail('請選擇 1–30 項餐點。');
   const products=await menu(db),stamp=now();
-  const items=b.items.map((x,i)=>{const p=products.find(p=>p.id===x.id);if(!p||!p.available)fail('餐點已停售，請重新選擇。');if(!Number.isInteger(x.qty)||x.qty<1||x.qty>20)fail('每項數量需為 1–20。');const cost=ET_PACKAGE_PRICE(p,products,x.sideIds);if(cost.error)fail(cost.error);const selected=cost.sides.length?'加選：'+cost.sides.map(side=>side.name).join('、'):'';const note=[lineNote(p,x),selected].filter(Boolean).join('；');if(x.price!==cost.price)fail('餐點價格已更新，請重新確認。',409);return {id:b.requestId+'-'+i,p:{...p,price:cost.price},qty:x.qty,note};});
+  const items=b.items.map((x,i)=>{const p=products.find(p=>p.id===x.id);if(!p||!p.available)fail('餐點已停售，請重新選擇。');if(!Number.isInteger(x.qty)||x.qty<1||x.qty>20)fail('每項數量需為 1–20。');const cost=ET_PACKAGE_PRICE(p,products,x.sideIds);if(cost.error)fail(cost.error);const selected=cost.sides.length?'加選：'+cost.sides.map(side=>side.name).join('、'):'';const note=[flavorNote,lineNote(p,x),selected].filter(Boolean).join('；');if(x.price!==cost.price)fail('餐點價格已更新，請重新確認。',409);return {id:b.requestId+'-'+i,p:{...p,price:cost.price},qty:x.qty,note};});
   const existing=await db.prepare('SELECT bill_id FROM lines WHERE id=?').bind(items[0].id).first();
   if(existing){const prior=await db.prepare('SELECT id,serial FROM bills WHERE id=?').bind(existing.bill_id).first();if(!prior)fail('訂單識別資料不完整。',409);return json({ok:true,duplicate:true,id:prior.id,serial:Number(prior.serial)});}
   await archiveOldestComplete(db);
@@ -309,7 +313,7 @@ async function api(req,env,u){
  if(path.startsWith('/api/preorders'))return preorderApi(req,db,u,b,role,env);
  if(path.startsWith('/api/print/'))return printingApi(req,db,u,b,role);
  if(path==='/api/board'&&req.method==='GET'){if(!['admin','cashier','kitchen'].includes(role))fail('請先登入員工後台。',401);const {results}=await db.prepare("SELECT b.*,"+preorderColumns+",l.id AS line_id,l.product_id,l.name,l.price,l.qty,l.note,l.created_at,l.served FROM bills b JOIN lines l ON l.bill_id=b.id LEFT JOIN preorders p ON p.bill_id=b.id WHERE b.archived=false AND b.id IN (SELECT id FROM bills WHERE archived=false ORDER BY serial DESC LIMIT 10) ORDER BY b.serial DESC,l.created_at,l.id").all();return json({rows:results,role});}
- if(path==='/api/order/archive'&&req.method==='POST'){if(!['admin','cashier','kitchen'].includes(role))fail('請先登入員工後台。',401);const id=String(b.billId||'');if(!/^([1-9]|10):[1-9][0-9]{0,11}$/.test(id))fail('流水單號錯誤。');const changed=await db.prepare('UPDATE bills SET archived=true WHERE id=? AND archived=false').bind(id).run();if(!changed.meta.changes)fail('找不到這張訂單或它已移除。',404);return json({ok:true});}
+ if(path==='/api/order/archive'&&req.method==='POST'){if(!['admin','cashier','kitchen'].includes(role))fail('請先登入員工後台。',401);const id=String(b.billId||'');if(!/^P?(?:[1-9]|10):[1-9][0-9]{0,11}$/.test(id))fail('流水單號錯誤。');const changed=await db.prepare('UPDATE bills SET archived=true WHERE id=? AND archived=false').bind(id).run();if(!changed.meta.changes)fail('找不到這張訂單或它已移除。',404);return json({ok:true});}
  if(path==='/api/serve'&&req.method==='POST'){if(!['admin','kitchen'].includes(role))fail('此功能僅供廚房或管理員使用。',403);if(typeof b.served!=='boolean')fail('出餐狀態錯誤');const r=await db.prepare("UPDATE lines SET served=? WHERE id=? AND bill_id IN (SELECT id FROM bills WHERE archived=false)").bind(b.served?1:0,String(b.id)).run();if(!r.meta.changes)fail('訂單已結束。',409);await archiveOldestComplete(db);return json({ok:true});}
  if(!['admin','cashier'].includes(role))fail('此功能僅供結帳前台使用。',403);
  if(path==='/api/checkout'&&req.method==='POST'){
