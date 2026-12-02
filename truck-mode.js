@@ -178,6 +178,12 @@
 
   let diningMode = '';
   let diningTable = '';
+  let spice = '';
+  let lemon = false;
+  function flavorControls() {
+    const radios = ['辣', '不辣'].map(value => '<label><input type="radio" name="cart-spice" value="' + value + '"' + (spice === value ? ' checked' : '') + '> ' + value + '</label>').join(' ');
+    return '<fieldset><legend>口味（選填）</legend>' + radios + ' <label><input type="checkbox" name="cart-lemon"' + (lemon ? ' checked' : '') + '> 檸檬</label></fieldset>';
+  }
   function diningReady() {
     return diningMode === 'takeaway' || (diningMode === 'dine_in' && /^[1-9]\d*$/.test(diningTable) && Number.isSafeInteger(Number(diningTable)) && Number(diningTable) <= 2147483647);
   }
@@ -187,6 +193,8 @@
       (diningMode === 'dine_in' ? '<div><label>內用桌號 <input id="dining-table" inputmode="numeric" pattern="[1-9][0-9]*" required value="' + esc(diningTable) + '"></label></div>' : '') + '</fieldset>';
   }
   document.addEventListener('change', event => {
+    if (event.target.name === 'cart-spice') spice = event.target.value;
+    if (event.target.name === 'cart-lemon') lemon = event.target.checked;
     if (event.target.name !== 'dining-mode') return;
     diningMode = event.target.value;
     diningTable = '';
@@ -206,7 +214,7 @@
       (state.cart.length ? state.cart.map((x, i) =>
         '<div class="cart-item"><strong>' + esc(x.name) + (x.cut ? '・' + esc(x.cut) : '') + '</strong>' + packageSidesMarkup(x) + '<div class="row"><div class="qty"><button aria-label="減少" data-qty="' + i + '" data-delta="-1">−</button><span>' + x.qty + '</span><button aria-label="增加" data-qty="' + i + '" data-delta="1">+</button></div><b>' + money(x.price * x.qty) + '</b></div><button class="link-button" data-note="' + i + '">' + (x.note ? '備註：' + esc(x.note) : '新增餐點備註') + '</button></div>'
       ).join('') : '<div class="cart-empty"><span class="empty-icon">🍲</span><strong>還沒有選餐</strong>請從餐點清單加入餐點</div>') +
-      diningControls() + '<div class="cart-total row"><span>合計</span><strong class="price">' + money(cartTotal()) + '</strong></div>' +
+      (state.cart.length ? flavorControls() : '') + diningControls() + '<div class="cart-total row"><span>合計</span><strong class="price">' + money(cartTotal()) + '</strong></div>' +
       '<button class="btn" data-action="submit" ' + (state.cloudReady === false || !diningReady() || !state.cart.length || busy || !state.online ? 'disabled' : '') + '>' + (busy ? '送單中…' : '送出訂單') + '</button>' +
       '<div class="cart-note">送單後請記下畫面上的取餐號碼，至櫃檯依號結帳。</div>' +
       (state.cart.length ? '' : '');
@@ -240,9 +248,9 @@
     const orderItems = state.cart.map(x => ({ id:x.id, qty:x.qty, note:x.note || '', cut:x.cut, sideIds:x.sideIds, price:x.price }));
     try {
       const requestId = newId();
-      const result = await api('/api/order', { requestId, items:orderItems, ...dining });
+      const result = await api('/api/order', { requestId, items:orderItems, spice:spice || null, lemon, ...dining });
       rememberTicket(result.serial, requestId);
-      diningMode = ''; diningTable = ''; state.cart = []; persist(); state.drawer = false;
+      diningMode = ''; diningTable = ''; spice = ''; lemon = false; state.cart = []; persist(); state.drawer = false;
       modal('<div class="truck-confirm"><h2>訂單已送出</h2><p>' + esc(diningLabel(dining)) + '</p><div>請記下您的取餐號碼</div><div class="truck-confirm-number">' + esc(String(result.serial).padStart(4,'0')) + '</div><hr>' +
         orderItems.map(x => { const p=state.menu.find(y=>y.id===x.id); return '<div class="row"><span>' + esc(p?.name || '') + (x.cut ? '・' + esc(x.cut) : '') + ' × ' + x.qty + (x.note ? '<div class="note">' + esc(x.note) + '</div>' : '') + '</span><b>' + money(x.price * x.qty) + '</b></div>'; }).join('') +
         '<div class="row" style="margin-top:14px"><strong>合計</strong><strong>' + money(orderItems.reduce((sum,x)=>sum+x.price*x.qty,0)) + '</strong></div><p class="checkout-reminder">訂單待付款／待櫃檯確認；確認收款後廚房才會出單</p></div><div class="modal-actions"><button class="btn" data-action="close">完成</button></div>');
