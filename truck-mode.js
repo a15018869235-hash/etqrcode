@@ -174,7 +174,7 @@
       '</div></header>';
   };
 
-  billTitle = b => b.preorder_channel === 'phone' ? '電話預購' : b.preorder_channel === 'web' ? '網路預購' : '取餐號碼 ' + String(b.serial ?? b.id ?? '').padStart(4, '0') + ' · ' + diningLabel(b);
+  billTitle = b => b.preorder_channel === 'phone' ? '電話預購' : b.preorder_channel === 'web' ? '網路預購' : '取餐號碼 ' + String(b.pickup_serial ?? b.serial ?? b.id ?? '').padStart(4, '0') + ' · ' + diningLabel(b);
 
   const cartFlavors = new Set();
   let spice = '';

@@ -36,7 +36,7 @@ async function roleOf(req,env){return (await identityOf(req,env))?.role||null;}
 const staffOwner=identity=>identity?.id==='owner'&&identity?.role==='admin';
 async function menu(db){const {results:overrides}=await db.prepare('SELECT * FROM menu_overrides').all();const {results:custom}=await db.prepare('SELECT * FROM menu_custom ORDER BY rowid').all();const {results:deleted}=await db.prepare('SELECT id FROM menu_deleted').all();const hidden=new Set(deleted.map(x=>x.id));const products=[...MENU,...custom.filter(p=>!MENU.some(x=>x.id===p.id))].filter(p=>!hidden.has(p.id));return products.map(p=>{const edit=custom.find(x=>x.id===p.id);const override=overrides.find(x=>x.id===p.id);return {...p,...edit,...override,available:(override?.available??edit?.available??(p.available===false?0:1))!==0}});}
 async function tableState(db,t){const state=await db.prepare('SELECT generation FROM dining_tables WHERE table_no=?').bind(t).first();const generation=state?.generation||1;const bill=await db.prepare("SELECT * FROM bills WHERE table_no=? AND generation=? AND status='open'").bind(t,generation).first();const lines=bill?(await db.prepare('SELECT * FROM lines WHERE bill_id=? ORDER BY created_at,id').bind(bill.id).all()).results:[];return {table:t,generation,bill,lines,total:lines.reduce((a,l)=>a+l.price*l.qty,0)};}
-async function printPayload(db,job){const bill=await db.prepare('SELECT b.*,'+preorderColumns+' FROM bills b LEFT JOIN preorders p ON p.bill_id=b.id WHERE b.id=?').bind(job.bill_id).first();const orderRequestId=job.id.startsWith('order:')?job.id.slice(6):job.id.startsWith('cashier-order:')?job.id.slice(14):'';const lines=(await db.prepare(['kitchen','kitchen_cashier'].includes(job.kind)&&orderRequestId?'SELECT * FROM lines WHERE bill_id=? AND id LIKE ? ORDER BY created_at,id':'SELECT * FROM lines WHERE bill_id=? ORDER BY created_at,id').bind(...(['kitchen','kitchen_cashier'].includes(job.kind)&&orderRequestId?[job.bill_id,orderRequestId+'-%']:[job.bill_id])).all()).results;return {...job,bill,lines};}
+async function printPayload(db,job){const bill=await db.prepare('SELECT b.*,'+preorderColumns+' FROM bills b LEFT JOIN preorders p ON p.bill_id=b.id WHERE b.id=?').bind(job.bill_id).first();const orderRequestId=job.id.startsWith('order:')?job.id.slice(6):job.id.startsWith('cashier-order:')?job.id.slice(14):'';const lines=(await db.prepare(['kitchen','kitchen_cashier'].includes(job.kind)&&orderRequestId?'SELECT * FROM lines WHERE bill_id=? AND id LIKE ? ORDER BY created_at,id':'SELECT * FROM lines WHERE bill_id=? ORDER BY created_at,id').bind(...(['kitchen','kitchen_cashier'].includes(job.kind)&&orderRequestId?[job.bill_id,orderRequestId+'-%']:[job.bill_id])).all()).results;return {...job,bill:{...bill,serial:bill.pickup_serial??bill.serial},lines};}
 
 const preorderColumns='p.slot AS preorder_slot,p.pickup_code,p.pickup_date,p.channel AS preorder_channel,p.completed_at';
 function pickupDetails(body){
@@ -228,7 +228,7 @@ async function api(req,env,u){
   return json({menu:await menu(db),role,canManageStaff:staffOwner(identity),username:identity?.username||'',displayName:identity?.name||'',sourceDate:'2026-11-19',printQueueEnabled});
  }
  if(path==='/api/table'&&req.method==='GET'){if(!role)fail('請先登入員工後台。',401);const t=Number(u.searchParams.get('table'));if(!validTable(t))fail('桌號必須為 1–10');return json(await tableState(db,t));}
- if(path==='/api/order/status'&&req.method==='GET'){const requestId=String(u.searchParams.get('requestId')||'');if(!/^[a-zA-Z0-9-]{16,64}$/.test(requestId))fail('取餐資料錯誤。');const row=await db.prepare('SELECT b.serial,b.status,COUNT(l.id) AS line_count,SUM(CASE WHEN l.served=1 THEN 1 ELSE 0 END) AS served_count FROM lines source JOIN bills b ON b.id=source.bill_id JOIN lines l ON l.bill_id=b.id WHERE source.id LIKE ? GROUP BY b.id').bind(requestId+'-%').first();if(!row)fail('找不到此取餐號碼。',404);const lineCount=Number(row.line_count),servedCount=Number(row.served_count);return json({serial:Number(row.serial),status:row.status,ready:row.status==='paid'&&lineCount>0&&lineCount===servedCount});} if(path==='/api/order'&&req.method==='POST'){
+ if(path==='/api/order/status'&&req.method==='GET'){const requestId=String(u.searchParams.get('requestId')||'');if(!/^[a-zA-Z0-9-]{16,64}$/.test(requestId))fail('取餐資料錯誤。');const row=await db.prepare('SELECT COALESCE(b.pickup_serial,b.serial) AS serial,b.status,COUNT(l.id) AS line_count,SUM(CASE WHEN l.served=1 THEN 1 ELSE 0 END) AS served_count FROM lines source JOIN bills b ON b.id=source.bill_id JOIN lines l ON l.bill_id=b.id WHERE source.id LIKE ? GROUP BY b.id').bind(requestId+'-%').first();if(!row)fail('找不到此取餐號碼。',404);const lineCount=Number(row.line_count),servedCount=Number(row.served_count);return json({serial:Number(row.serial),status:row.status,ready:row.status==='paid'&&lineCount>0&&lineCount===servedCount});} if(path==='/api/order'&&req.method==='POST'){
   if(!['takeaway','dine_in'].includes(b.dining_mode))fail('請選擇內用或外帶。');
   if(b.dining_mode==='dine_in' && (!Number.isInteger(b.dining_table)||b.dining_table<1||b.dining_table>2147483647))fail('請填寫有效的內用桌號。');
   if (b.spice != null && !['辣','不辣','微辣','小辣','中辣','大辣'].includes(b.spice)) fail('口味選擇錯誤。');
@@ -243,7 +243,7 @@ async function api(req,env,u){
   const products=await menu(db),stamp=now();
   const items=b.items.map((x,i)=>{const p=products.find(p=>p.id===x.id);if(!p||!p.available)fail('餐點已停售，請重新選擇。');if(!Number.isInteger(x.qty)||x.qty<1||x.qty>20)fail('每項數量需為 1–20。');const cost=ET_PACKAGE_PRICE(p,products,x.sideIds);if(cost.error)fail(cost.error);const selected=cost.sides.length?'加選：'+cost.sides.map(side=>side.name).join('、'):'';const note=[flavorNote,lineNote(p,x),selected].filter(Boolean).join('；');if(x.price!==cost.price)fail('餐點價格已更新，請重新確認。',409);return {id:b.requestId+'-'+i,p:{...p,price:cost.price},qty:x.qty,note};});
   const existing=await db.prepare('SELECT bill_id FROM lines WHERE id=?').bind(items[0].id).first();
-  if(existing){const prior=await db.prepare('SELECT id,serial FROM bills WHERE id=?').bind(existing.bill_id).first();if(!prior)fail('訂單識別資料不完整。',409);return json({ok:true,duplicate:true,id:prior.id,serial:Number(prior.serial)});}
+  if(existing){const prior=await db.prepare('SELECT id,COALESCE(pickup_serial,serial) AS serial FROM bills WHERE id=?').bind(existing.bill_id).first();if(!prior)fail('訂單識別資料不完整。',409);return json({ok:true,duplicate:true,id:prior.id,serial:Number(prior.serial)});}
   if (flavors.includes('油雞')) {
    const first=items[0];
    if(first.qty>1) items.push({...first,id:b.requestId+'-oil-remainder',qty:first.qty-1});
@@ -253,13 +253,18 @@ async function api(req,env,u){
   const slot=await db.prepare("SELECT s.slot FROM generate_series(1,10) AS s(slot) WHERE NOT EXISTS(SELECT 1 FROM bills b WHERE b.table_no=s.slot AND b.archived=false) ORDER BY s.slot LIMIT 1").first();
   if(!slot)fail('目前 10 張訂單都尚未完成，請稍後再送單或洽櫃檯。',409);
   const t=Number(slot.slot),last=await db.prepare('SELECT COALESCE(MAX(generation),0) AS generation FROM bills WHERE table_no=?').bind(t).first(),g=Number(last.generation)+1,billId=t+':'+g;
+  const dayMs=86400000,offsetMs=8*3600000;
+  const startMs=Math.floor((Date.parse(stamp)+offsetMs)/dayMs)*dayMs-offsetMs;
+  const start=new Date(startMs).toISOString(),end=new Date(startMs+dayMs).toISOString();
+  const daily=await db.prepare("SELECT COALESCE(MAX(COALESCE(pickup_serial,serial)),0)+1 AS number FROM bills WHERE opened_at>=? AND opened_at<? AND id NOT LIKE 'P%'").bind(start,end).first();
+  const pickupSerial=Number(daily.number);
   const seq=await db.prepare("SELECT nextval('ticket_serial') AS serial").first(),serial=Number(seq.serial);
   await db.prepare('INSERT INTO dining_tables(table_no,generation) VALUES(?,?) ON CONFLICT(table_no) DO UPDATE SET generation=excluded.generation').bind(t,g).run();
-  await db.prepare("INSERT INTO bills(id,table_no,generation,serial,status,opened_at,archived,dining_mode,dining_table) VALUES(?,?,?,?,'open',?,false,?,?)").bind(billId,t,g,serial,stamp,b.dining_mode,b.dining_table??null).run();
+  await db.prepare("INSERT INTO bills(id,table_no,generation,serial,pickup_serial,status,opened_at,archived,dining_mode,dining_table) VALUES(?,?,?,?,?,'open',?,false,?,?)").bind(billId,t,g,serial,pickupSerial,stamp,b.dining_mode,b.dining_table??null).run();
   await db.batch(items.map(x=>db.prepare('INSERT INTO lines(id,bill_id,product_id,name,price,qty,note,created_at,served) VALUES(?,?,?,?,?,?,?,?,0)').bind(x.id,billId,x.p.id,x.p.name,x.p.price,x.qty,x.note,stamp)));
   await db.prepare("INSERT INTO print_jobs(id,kind,bill_id,created_at) VALUES(?,'kitchen',?,?)").bind('order:'+b.requestId,billId,stamp).run();
   await db.prepare("INSERT INTO print_jobs(id,kind,bill_id,created_at) VALUES(?,'kitchen_cashier',?,?)").bind('cashier-order:'+b.requestId,billId,stamp).run();
-  return json({ok:true,id:billId,serial});
+  return json({ok:true,id:billId,serial:pickupSerial});
  }
  if(!role)fail('請先登入員工後台。',401);
 
