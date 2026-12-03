@@ -107,6 +107,11 @@ async function preorderApi(req,db,u,b,role,env){
 
 async function printingApi(req,db,u,b,role){
  const can=kind=>role==='admin'||role===(kind==='kitchen'?'kitchen':'cashier');
+ if(u.pathname==='/api/print/clear'&&req.method==='POST'){
+  if(role!=='admin')fail('僅管理員可清空待印佇列。',403);
+  const cleared=await db.prepare("UPDATE print_jobs SET status='cancelled',detail=?,updated_at=? WHERE status='pending'").bind('管理員清空待印佇列',now()).run();
+  return json({cancelled:cleared.meta.changes});
+ }
  if(u.pathname==='/api/print/settings'&&req.method==='POST'){
   if(role!=='admin')fail('僅管理員可變更全店列印設定。',403);
   if(typeof b.enabled!=='boolean')fail('列印設定格式錯誤。');

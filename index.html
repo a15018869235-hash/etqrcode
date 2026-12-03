@@ -690,6 +690,26 @@ window.__startTruckApp=()=>{load();if (cloudConfigured) setInterval(refresh,2500
    if(settingsPage){
     p.innerHTML=platformSettings()+'<div class="actions"><label>自動列印內容 <select id="cp-print-mode"><option value="none">不列印單據（全店）</option><option value="all">列印所有單據</option><option value="kitchen">只列印廚房單</option><option value="receipt">只列印結帳單</option></select></label><strong>紙張與測試</strong><button class="btn small secondary" id="cp-test" type="button">測試列印</button><label><input type="checkbox" id="cp-narrow">58 mm 紙</label><label><input type="checkbox" id="cp-cut">自動切紙</label>'+(windowsPC?'<a class="btn small secondary" id="cp-download" href="./windows-print-bridge.ps1" download="windows-print-bridge.ps1">下載 Windows 列印程式</a>':'')+'<span id="cp-last"></span></div><div class="cp-status" id="cp-status" role="status" aria-live="polite"></div><small>USB／藍牙連接成功並測試出紙後，再回廚房或前台啟用「訂單(結帳)自動列印」。請保持網頁開啟。系統列印／AirPrint 需手動確認。</small>';
     document.getElementById('cp-settings-host').appendChild(p);
+    if(state.role==='admin'){
+     const controls=document.createElement('div');
+     controls.className='actions';
+     controls.innerHTML='<button type="button" class="btn small secondary" data-clear-queue>清空待印佇列</button><div hidden data-clear-confirm><p>取消全店目前尚未送出的待印單？新訂單仍會加入佇列。</p><button type="button" class="btn small secondary" data-clear-cancel>返回</button> <button type="button" class="btn small danger" data-clear-submit>確認清空</button></div>';
+     p.querySelector('#cp-status').before(controls);
+     const confirmation=controls.querySelector('[data-clear-confirm]');
+     const submit=controls.querySelector('[data-clear-submit]');
+     controls.querySelector('[data-clear-queue]').onclick=()=>{confirmation.hidden=false;};
+     controls.querySelector('[data-clear-cancel]').onclick=()=>{if(!submit.disabled)confirmation.hidden=true;};
+     submit.onclick=async()=>{
+      if(busy||connecting){message('請等待目前列印或連線完成。');return;}
+      busy=true;submit.disabled=true;
+      try{
+       const result=await call('/api/print/clear',{});
+       confirmation.hidden=true;
+       message('已取消 '+result.cancelled+' 筆待印單。');
+      }catch(error){message('無法清空待印佇列：'+error.message);}
+      finally{busy=false;submit.disabled=false;}
+     };
+    }
     const modeSelect=p.querySelector('#cp-print-mode');
     modeSelect.value=printMode();
     modeSelect.options[0].disabled=state.role!=='admin';
