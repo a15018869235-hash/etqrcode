@@ -404,9 +404,12 @@
     const button=event.target.closest('[data-truck-delete]');
     if(!button)return;
     event.preventDefault();event.stopImmediatePropagation();
-    if(!confirm('移除這張訂單的前台與廚房顯示？訂單紀錄仍保留供報表查詢。'))return;
-    try { await api('/api/order/archive',{billId:button.dataset.truckDelete}); await refresh(); render(); }
-    catch(error){toast(error.message);}
+    modal('<h2>移除訂單</h2><p>從前台與廚房隱藏這張訂單，訂單紀錄仍可查詢。</p><div class="modal-actions"><button class="btn secondary" data-action="close">取消</button><button class="btn danger" id="truck-remove-confirm">確認移除</button></div>');
+    $('#truck-remove-confirm').onclick=async event=>{
+    event.currentTarget.disabled=true;
+    try { await api('/api/order/archive',{billId:button.dataset.truckDelete}); closeModal(); await refresh(); render(); }
+    catch(error){closeModal();toast(error.message);}
+    };
   }, true);
 
   const originalToast=toast;

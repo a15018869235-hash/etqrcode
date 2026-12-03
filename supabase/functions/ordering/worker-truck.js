@@ -112,6 +112,13 @@ async function printingApi(req,db,u,b,role){
   const cleared=await db.prepare("UPDATE print_jobs SET status='cancelled',detail=?,updated_at=? WHERE status='pending'").bind('管理員清空待印佇列',now()).run();
   return json({cancelled:cleared.meta.changes});
  }
+ if(u.pathname==='/api/print/auto'&&req.method==='POST'){
+  if(!['admin','cashier','kitchen'].includes(role))fail('沒有自動列印權限。',403);
+  if(typeof b.enabled!=='boolean')fail('列印設定格式錯誤。');
+  await db.prepare('UPDATE print_queue_settings SET enabled=? WHERE id=1').bind(b.enabled).run();
+  if(!b.enabled)await db.prepare("UPDATE print_jobs SET status='cancelled',detail=?,updated_at=? WHERE status='pending'").bind('停止自動列印',now()).run();
+  return json({enabled:b.enabled});
+ }
  if(u.pathname==='/api/print/settings'&&req.method==='POST'){
   if(role!=='admin')fail('僅管理員可變更全店列印設定。',403);
   if(typeof b.enabled!=='boolean')fail('列印設定格式錯誤。');
