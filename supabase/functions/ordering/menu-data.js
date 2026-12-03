@@ -482,7 +482,7 @@ const packageLimits = {
 };
 globalThis.ET_PACKAGE_RULE = id => id === 'et-pick-six'
   ? {count:6, fixed:true}
-  : packageLimits[id] ? {count:packageLimits[id], fixed:false} : null;
+  : packageLimits[id] ? {count:packageLimits[id], fixed:false, anyPrice:id !== 'et-pick-five'} : null;
 
 globalThis.ET_PACKAGE_PRICE = (product, products, selected = []) => {
   const rule = ET_PACKAGE_RULE(product.id);
@@ -493,6 +493,10 @@ globalThis.ET_PACKAGE_PRICE = (product, products, selected = []) => {
   const sides = selected.map(id => products.find(item => item.id === id &&
     item.category === '單點' && item.available && (!rule?.fixed || item.price <= 25)));
   if (sides.some(side => !side)) return {error:'加選餐點已停售或不符優惠，請重新選擇。'};
+  if (rule?.anyPrice) {
+    const surcharge = sides.map(side => side.price).sort((a,b)=>b-a).slice(rule.count).reduce((sum,price)=>sum+price,0);
+    return {price:product.price+surcharge, surcharge, sides};
+  }
   const discount = rule && !rule.fixed ? Math.min(rule.count, sides.filter(side => side.price === 20).length) * 20 : 0;
   const surcharge = rule?.fixed ? 0 : sides.reduce((sum, side) => sum + side.price, 0) - discount;
   return {price:product.price+surcharge, surcharge, sides};

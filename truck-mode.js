@@ -176,35 +176,26 @@
 
   billTitle = b => b.preorder_channel === 'phone' ? '電話預購' : b.preorder_channel === 'web' ? '網路預購' : '取餐號碼 ' + String(b.serial ?? b.id ?? '').padStart(4, '0') + ' · ' + diningLabel(b);
 
-  let diningMode = '';
-  let diningTable = '';
+  const cartFlavors = new Set();
   let spice = '';
-  let lemon = false;
+  const baseCartTotal = cartTotal;
+  cartTotal = () => baseCartTotal() + (state.cart.length && cartFlavors.has('油雞') ? 10 : 0);
   function flavorControls() {
-    const radios = ['辣', '不辣'].map(value => '<label><input type="radio" name="cart-spice" value="' + value + '"' + (spice === value ? ' checked' : '') + '> ' + value + '</label>').join(' ');
-    return '<fieldset><legend>口味（選填）</legend>' + radios + ' <label><input type="checkbox" name="cart-lemon"' + (lemon ? ' checked' : '') + '> 檸檬</label></fieldset>';
-  }
-  function diningReady() {
-    return diningMode === 'takeaway' || (diningMode === 'dine_in' && /^[1-9]\d*$/.test(diningTable) && Number.isSafeInteger(Number(diningTable)) && Number(diningTable) <= 2147483647);
-  }
-  function diningControls() {
-    const radio = (value, label) => '<label><input type="radio" name="dining-mode" value="' + value + '"' + (diningMode === value ? ' checked' : '') + '> ' + label + '</label>';
-    return '<fieldset' + (busy ? ' disabled' : '') + '><legend>用餐方式（必選）</legend>' + radio('takeaway','外帶') + '　' + radio('dine_in','內用') +
-      (diningMode === 'dine_in' ? '<div><label>內用桌號 <input id="dining-table" inputmode="numeric" pattern="[1-9][0-9]*" required value="' + esc(diningTable) + '"></label></div>' : '') + '</fieldset>';
+    const levels = ['不辣','微辣','小辣','中辣','大辣'].map(value => '<label><input type="radio" name="cart-spice" value="' + value + '"' + (spice === value ? ' checked' : '') + '> ' + value + '</label>').join(' ');
+    const extras = ['檸檬','金桔','清淡','油雞'].map(value => '<label><input type="checkbox" name="cart-flavor" value="' + value + '"' + (cartFlavors.has(value) ? ' checked' : '') + '> ' + value + (value === '油雞' ? ' +NT$10' : '') + '</label>').join(' ');
+    return '<fieldset' + (busy ? ' disabled' : '') + '><legend>口味（選填）</legend>' + levels + '<br>' + extras + '</fieldset>';
   }
   document.addEventListener('change', event => {
+    if (!event.target.closest('#cart')) return;
     if (event.target.name === 'cart-spice') spice = event.target.value;
-    if (event.target.name === 'cart-lemon') lemon = event.target.checked;
-    if (event.target.name !== 'dining-mode') return;
-    diningMode = event.target.value;
-    diningTable = '';
-    $('#cart').innerHTML = cartContent();
-    $('#dining-table')?.focus();
-  });
-  document.addEventListener('input', event => {
-    if (event.target.id !== 'dining-table') return;
-    diningTable = event.target.value.trim();
-    $('#cart [data-action="submit"]').disabled = !diningReady() || !state.cart.length || busy || !state.online || state.cloudReady === false;
+    if (event.target.name !== 'cart-flavor') return;
+    if (event.target.checked) cartFlavors.add(event.target.value);
+    else cartFlavors.delete(event.target.value);
+    if (event.target.value === '油雞') {
+      document.querySelector('#cart .cart-total strong').textContent = money(cartTotal());
+      const mobileTotal = document.querySelector('.mobile-cart strong');
+      if (mobileTotal) mobileTotal.textContent = money(cartTotal());
+    }
   });
 
   cartContent = function () {
@@ -214,8 +205,8 @@
       (state.cart.length ? state.cart.map((x, i) =>
         '<div class="cart-item"><strong>' + esc(x.name) + (x.cut ? '・' + esc(x.cut) : '') + '</strong>' + packageSidesMarkup(x) + '<div class="row"><div class="qty"><button aria-label="減少" data-qty="' + i + '" data-delta="-1">−</button><span>' + x.qty + '</span><button aria-label="增加" data-qty="' + i + '" data-delta="1">+</button></div><b>' + money(x.price * x.qty) + '</b></div><button class="link-button" data-note="' + i + '">' + (x.note ? '備註：' + esc(x.note) : '新增餐點備註') + '</button></div>'
       ).join('') : '<div class="cart-empty"><span class="empty-icon">🍲</span><strong>還沒有選餐</strong>請從餐點清單加入餐點</div>') +
-      (state.cart.length ? flavorControls() : '') + diningControls() + '<div class="cart-total row"><span>合計</span><strong class="price">' + money(cartTotal()) + '</strong></div>' +
-      '<button class="btn" data-action="submit" ' + (state.cloudReady === false || !diningReady() || !state.cart.length || busy || !state.online ? 'disabled' : '') + '>' + (busy ? '送單中…' : '送出訂單') + '</button>' +
+      (state.cart.length ? flavorControls() : '') + '<p>用餐方式：外帶</p>' + '<div class="cart-total row"><span>合計</span><strong class="price">' + money(cartTotal()) + '</strong></div>' +
+      '<button class="btn" data-action="submit" ' + (state.cloudReady === false || !state.cart.length || busy || !state.online ? 'disabled' : '') + '>' + (busy ? '送單中…' : '送出訂單') + '</button>' +
       '<div class="cart-note">送單後請記下畫面上的取餐號碼，至櫃檯依號結帳。</div>' +
       (state.cart.length ? '' : '');
   };
@@ -242,18 +233,20 @@
   };
 
   submitOrder = async function () {
-    if (state.cloudReady === false || busy || !state.cart.length || !diningReady()) return;
-    const dining = {dining_mode:diningMode, dining_table:diningMode === 'dine_in' ? Number(diningTable) : null};
+    if (state.cloudReady === false || busy || !state.cart.length) return;
+    const dining = {dining_mode:'takeaway', dining_table:null};
     busy = true; renderGuest();
     const orderItems = state.cart.map(x => ({ id:x.id, qty:x.qty, note:x.note || '', cut:x.cut, sideIds:x.sideIds, price:x.price }));
     try {
       const requestId = newId();
-      const result = await api('/api/order', { requestId, items:orderItems, spice:spice || null, lemon, ...dining });
+      const result = await api('/api/order', { requestId, items:orderItems, spice:spice || null, flavors:[...cartFlavors], ...dining });
+      const total = cartTotal();
+      const oilChicken = cartFlavors.has('油雞');
       rememberTicket(result.serial, requestId);
-      diningMode = ''; diningTable = ''; spice = ''; lemon = false; state.cart = []; persist(); state.drawer = false;
+      spice = ''; cartFlavors.clear(); state.cart = []; persist(); state.drawer = false;
       modal('<div class="truck-confirm"><h2>訂單已送出</h2><p>' + esc(diningLabel(dining)) + '</p><div>請記下您的取餐號碼</div><div class="truck-confirm-number">' + esc(String(result.serial).padStart(4,'0')) + '</div><hr>' +
         orderItems.map(x => { const p=state.menu.find(y=>y.id===x.id); return '<div class="row"><span>' + esc(p?.name || '') + (x.cut ? '・' + esc(x.cut) : '') + ' × ' + x.qty + (x.note ? '<div class="note">' + esc(x.note) + '</div>' : '') + '</span><b>' + money(x.price * x.qty) + '</b></div>'; }).join('') +
-        '<div class="row" style="margin-top:14px"><strong>合計</strong><strong>' + money(orderItems.reduce((sum,x)=>sum+x.price*x.qty,0)) + '</strong></div><p class="checkout-reminder">訂單待付款／待櫃檯確認；確認收款後廚房才會出單</p></div><div class="modal-actions"><button class="btn" data-action="close">完成</button></div>');
+        (oilChicken ? '<div class="row"><span>油雞</span><b>NT$10</b></div>' : '') + '<div class="row" style="margin-top:14px"><strong>合計</strong><strong>' + money(total) + '</strong></div><p class="checkout-reminder">訂單待付款／待櫃檯確認；確認收款後廚房才會出單</p></div><div class="modal-actions"><button class="btn" data-action="close">完成</button></div>');
     } catch (error) {
       toast(error.message);
       if (error.status === 409) {

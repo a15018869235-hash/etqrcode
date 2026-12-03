@@ -224,9 +224,11 @@ async function api(req,env,u){
  if(path==='/api/order/status'&&req.method==='GET'){const requestId=String(u.searchParams.get('requestId')||'');if(!/^[a-zA-Z0-9-]{16,64}$/.test(requestId))fail('取餐資料錯誤。');const row=await db.prepare('SELECT b.serial,b.status,COUNT(l.id) AS line_count,SUM(CASE WHEN l.served=1 THEN 1 ELSE 0 END) AS served_count FROM lines source JOIN bills b ON b.id=source.bill_id JOIN lines l ON l.bill_id=b.id WHERE source.id LIKE ? GROUP BY b.id').bind(requestId+'-%').first();if(!row)fail('找不到此取餐號碼。',404);const lineCount=Number(row.line_count),servedCount=Number(row.served_count);return json({serial:Number(row.serial),status:row.status,ready:row.status==='paid'&&lineCount>0&&lineCount===servedCount});} if(path==='/api/order'&&req.method==='POST'){
   if(!['takeaway','dine_in'].includes(b.dining_mode))fail('請選擇內用或外帶。');
   if(b.dining_mode==='dine_in' && (!Number.isInteger(b.dining_table)||b.dining_table<1||b.dining_table>2147483647))fail('請填寫有效的內用桌號。');
-  if (b.spice != null && !['辣', '不辣'].includes(b.spice)) fail('口味選擇錯誤。');
+  if (b.spice != null && !['辣','不辣','微辣','小辣','中辣','大辣'].includes(b.spice)) fail('口味選擇錯誤。');
   if (b.lemon != null && typeof b.lemon !== 'boolean') fail('檸檬選擇錯誤。');
-  const flavors = [b.spice, b.lemon ? '檸檬' : ''].filter(Boolean);
+  const extras = b.flavors === undefined ? [] : b.flavors;
+  if (!Array.isArray(extras) || extras.length > 4 || extras.some(value => !['檸檬','金桔','清淡','油雞'].includes(value))) fail('口味選擇錯誤。');
+  const flavors = [...new Set([b.spice, b.lemon ? '檸檬' : '', ...extras].filter(Boolean))];
   const flavorNote = flavors.length ? '口味：' + flavors.join('、') : '';
   if(b.dining_mode==='takeaway' && b.dining_table!=null)fail('外帶不需桌號。');
   if(!/^[a-zA-Z0-9-]{16,64}$/.test(b.requestId||''))fail('缺少送單識別碼。');
@@ -235,6 +237,11 @@ async function api(req,env,u){
   const items=b.items.map((x,i)=>{const p=products.find(p=>p.id===x.id);if(!p||!p.available)fail('餐點已停售，請重新選擇。');if(!Number.isInteger(x.qty)||x.qty<1||x.qty>20)fail('每項數量需為 1–20。');const cost=ET_PACKAGE_PRICE(p,products,x.sideIds);if(cost.error)fail(cost.error);const selected=cost.sides.length?'加選：'+cost.sides.map(side=>side.name).join('、'):'';const note=[flavorNote,lineNote(p,x),selected].filter(Boolean).join('；');if(x.price!==cost.price)fail('餐點價格已更新，請重新確認。',409);return {id:b.requestId+'-'+i,p:{...p,price:cost.price},qty:x.qty,note};});
   const existing=await db.prepare('SELECT bill_id FROM lines WHERE id=?').bind(items[0].id).first();
   if(existing){const prior=await db.prepare('SELECT id,serial FROM bills WHERE id=?').bind(existing.bill_id).first();if(!prior)fail('訂單識別資料不完整。',409);return json({ok:true,duplicate:true,id:prior.id,serial:Number(prior.serial)});}
+  if (flavors.includes('油雞')) {
+   const first=items[0];
+   if(first.qty>1) items.push({...first,id:b.requestId+'-oil-remainder',qty:first.qty-1});
+   items[0]={...first,qty:1,p:{...first.p,price:first.p.price+10},note:first.note+'；油雞加價 NT$10'};
+  }
   await archiveOldestComplete(db);
   const slot=await db.prepare("SELECT s.slot FROM generate_series(1,10) AS s(slot) WHERE NOT EXISTS(SELECT 1 FROM bills b WHERE b.table_no=s.slot AND b.archived=false) ORDER BY s.slot LIMIT 1").first();
   if(!slot)fail('目前 10 張訂單都尚未完成，請稍後再送單或洽櫃檯。',409);

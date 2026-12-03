@@ -79,7 +79,7 @@ body.guest-ordering .modal{width:100%;min-width:0}
 .preorder-summary-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px}.preorder-slots .table-card{min-width:0}.preorder-slots .num{font-size:24px}@media(max-width:600px){.preorder-slots{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .page-title-row{display:flex;align-items:center;gap:16px;flex-wrap:wrap}.page-title-row .btn{flex-shrink:0}
 </style><link rel="stylesheet" href="./store-media.css?v=1"></head><body><div id="app"><div class="loading">ET煙燻鹽水雞-東海店點餐系統準備中…</div></div><div id="modal"></div><div id="toast" role="status"></div>
-<script src="./supabase/functions/ordering/menu-data.js?v=packages-2"></script><script src="./cloud.js?v=store-photos"></script><script src="./food-photos-1.js?v=1"></script><script src="./food-photos-2.js?v=1"></script><script src="./food-photos-3.js?v=1"></script><script src="./food-photos-4.js?v=1"></script><script src="./qr.js"></script><script>
+<script src="./supabase/functions/ordering/menu-data.js?v=packages-3"></script><script src="./cloud.js?v=store-photos"></script><script src="./food-photos-1.js?v=1"></script><script src="./food-photos-2.js?v=1"></script><script src="./food-photos-3.js?v=1"></script><script src="./food-photos-4.js?v=1"></script><script src="./qr.js"></script><script>
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=n=>'NT$'+Number(n||0).toLocaleString('zh-TW');
@@ -139,7 +139,7 @@ function openPackage(product) {
  const rule=ET_PACKAGE_RULE(product.id);
  const sides=state.menu.filter(item=>item.available && item.category==='單點' && (!rule.fixed || item.price<=25));
  const cuts=product.cutOptions?.length ? '<div class="field"><label for="chicken-cut">雞肉部位（必選）</label><select id="chicken-cut"><option value="">請選擇</option>'+product.cutOptions.map(c=>'<option>'+esc(c)+'</option>').join('')+'</select></div>' : '';
- const detail=rule.fixed ? '任選 6 樣 25 元以下單點，合計 '+money(product.price) : '含 '+rule.count+' 樣 20 元單點，其他單點依原價加收。';
+ const detail=rule.fixed ? '任選 6 樣 25 元以下單點，合計 '+money(product.price) : rule.anyPrice ? '含 '+rule.count+' 樣任意價位單點，超出份數依原價加收。' : '含 '+rule.count+' 樣 20 元單點，其他單點依原價加收。';
  const options=sides.map(side=>'<label><input type="checkbox" data-package-side value="'+esc(side.id)+'">'+esc(side.name)+' '+money(side.price)+'</label>').join('');
  modal('<h2>'+esc(product.name)+'</h2><p>'+detail+'</p>'+cuts+'<fieldset class="field"><legend>加選單點</legend><div class="package-side-list">'+options+'</div></fieldset><p id="package-total" aria-live="polite"></p><div class="modal-actions"><button class="btn secondary" data-action="close">取消</button><button class="btn" data-package-add="'+esc(product.id)+'">加入點餐袋</button></div>');
  updatePackageTotal();
@@ -353,7 +353,7 @@ window.__startTruckApp=()=>{load();if (cloudConfigured) setInterval(refresh,2500
   }, true);
   sync();
 })();
-</script><script src="./truck-mode.js?v=cart-flavor-1"></script><script>window.__startTruckApp();</script><script data-cloud-printing="v1">
+</script><script src="./truck-mode.js?v=cart-flavor-2"></script><script>window.__startTruckApp();</script><script data-cloud-printing="v1">
 (()=>{
  const escape=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const stamp=v=>v?new Date(v).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false}):'';
