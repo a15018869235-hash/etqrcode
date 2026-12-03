@@ -752,7 +752,22 @@ window.__startTruckApp=()=>{load();if (cloudConfigured) setInterval(refresh,2500
     try{await sendConfigured(job);message('測試資料已傳送，請確認紙本。');}catch(error){message('測試列印失敗：'+error.message);}finally{busy=false;button.disabled=false;}
    });
 
-p.querySelector('#cp-auto')?.addEventListener('change',e=>{if(e.target.checked&&printMode()==='none'){e.target.checked=false;message('目前設定為不列印單據，請先在列印設定選擇列印內容。');return;}if(e.target.checked&&!['/kitchen','/cashier','/preorders'].includes(path)){e.target.checked=false;message('請在廚房出餐或前台結帳頁啟用');return;}if(e.target.checked&&mode()==='system'){e.target.checked=false;pref.auto=false;save();toast('系統列印／AirPrint 需手動確認，不能啟用自動列印。');return;}if(e.target.checked&&!ready()){e.target.checked=false;message('請先到左側「列印設定」連接印表機。');toast('請先到「列印設定」連接印表機，再啟用自動列印。');return;}if(e.target.checked&&!confirm('啟用後會列印此工作台尚未處理的待列印工作（包含較早的待印單）。請確認只在一台裝置啟用。')){e.target.checked=false;return;}pref.auto=e.target.checked;save();poll()});
+p.querySelector('#cp-auto')?.addEventListener('change',e=>{if(e.target.checked&&printMode()==='none'){e.target.checked=false;message('目前設定為不列印單據，請先在列印設定選擇列印內容。');return;}if(e.target.checked&&!['/kitchen','/cashier','/preorders'].includes(path)){e.target.checked=false;message('請在廚房出餐或前台結帳頁啟用');return;}if(e.target.checked&&mode()==='system'){e.target.checked=false;pref.auto=false;save();toast('系統列印／AirPrint 需手動確認，不能啟用自動列印。');return;}if(e.target.checked&&!ready()){e.target.checked=false;message('請先到左側「列印設定」連接印表機。');toast('請先到「列印設定」連接印表機，再啟用自動列印。');return;}if(!e.target.checked){pref.auto=false;save();return;}
+e.target.checked=false;
+if(document.getElementById('cp-confirm-auto'))return;
+const dialog=document.createElement('dialog');
+dialog.id='cp-confirm-auto';
+dialog.setAttribute('aria-label','啟用自動列印');
+dialog.innerHTML='<form method="dialog"><p>啟用後會列印此工作台的待印單，包含較早的訂單。請只在一台裝置啟用。</p><div class="row"><button class="btn secondary" value="cancel" autofocus>取消</button><button class="btn" value="enable">啟用自動列印</button></div></form>';
+document.body.append(dialog);
+dialog.addEventListener('close',()=>{
+ const enable=dialog.returnValue==='enable';
+ dialog.remove();
+ if(!enable)return;
+ if(!state.role||!ready()||printMode()==='none'||!['/kitchen','/cashier','/preorders'].includes(path)){message('列印設定或連線已變更，請確認後再啟用。');return;}
+ pref.auto=true;save();decorate();poll();
+},{once:true});
+dialog.showModal();});
    for(const [id,key,def] of [['cp-narrow','narrow',false],['cp-cut','cut',true]]){const b=p.querySelector('#'+id);if(b){b.checked=pref[key]??def;b.onchange=()=>{pref[key]=b.checked;save()}}}p.querySelector('#cp-history')?.addEventListener('click',history);
   }
   if(settingsPage){if(windowsPC&&mode()==='windows')ensureWindowsPair();syncPlatformSettings(p);}
