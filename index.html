@@ -758,15 +758,15 @@ if(document.getElementById('cp-confirm-auto'))return;
 const dialog=document.createElement('dialog');
 dialog.id='cp-confirm-auto';
 dialog.setAttribute('aria-label','啟用自動列印');
-dialog.innerHTML='<form method="dialog"><p>啟用後會列印此工作台的待印單，包含較早的訂單。請只在一台裝置啟用。</p><div class="row"><button class="btn secondary" value="cancel" autofocus>取消</button><button class="btn" value="enable">啟用自動列印</button></div></form>';
+dialog.innerHTML='<p>啟用後會列印此工作台的待印單，包含較早的訂單。請只在一台裝置啟用。</p><div class="row"><button type="button" class="btn secondary" data-cancel-auto autofocus>取消</button><button type="button" class="btn" data-enable-auto>啟用自動列印</button></div>';
 document.body.append(dialog);
-dialog.addEventListener('close',()=>{
- const enable=dialog.returnValue==='enable';
- dialog.remove();
- if(!enable)return;
+dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+dialog.querySelector('[data-cancel-auto]').addEventListener('click',()=>dialog.close());
+dialog.querySelector('[data-enable-auto]').addEventListener('click',()=>{
+ dialog.close();
  if(!state.role||!ready()||printMode()==='none'||!['/kitchen','/cashier','/preorders'].includes(path)){message('列印設定或連線已變更，請確認後再啟用。');return;}
  pref.auto=true;save();decorate();poll();
-},{once:true});
+});
 dialog.showModal();});
    for(const [id,key,def] of [['cp-narrow','narrow',false],['cp-cut','cut',true]]){const b=p.querySelector('#'+id);if(b){b.checked=pref[key]??def;b.onchange=()=>{pref[key]=b.checked;save()}}}p.querySelector('#cp-history')?.addEventListener('click',history);
   }
