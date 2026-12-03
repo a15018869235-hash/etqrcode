@@ -284,6 +284,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')closeModal()});
 window.__startTruckApp=()=>{load();if (cloudConfigured) setInterval(refresh,2500)};
 </script><script data-staff-fullscreen="v1">
 (function () {
+  if (window.EtSpp || window.AndroidHost) return;
   var button = null;
   function active() { return document.fullscreenElement || document.webkitFullscreenElement || document.webkitCurrentFullScreenElement; }
   function notify(text) {
@@ -680,7 +681,8 @@ window.__startTruckApp=()=>{load();if (cloudConfigured) setInterval(refresh,2500
   let job;try{job=await call('/api/print/claim',{id:pending[0].id,owner})}catch(e){message(e.message);return;}let ok=false,detail='';try{await sendConfigured(job);ok=true;detail='已送至印表機，請確認紙本';}catch(e){detail=e.message;pref.auto=false;save();}
   pref.ack={id:job.id,owner,status:ok?'sent':'failed',detail};save();await call('/api/print/result',pref.ack);delete pref.ack;save();message(queueStatus?detail+'。'+queueStatus:detail);
  }catch(e){message('列印連線：'+e.message)}finally{busy=false;}}
- function decorate(){if(!state.role){closePreview();pref.auto=false;save();return;}if(path==='/')return;const main=document.querySelector('.admin-main');if(!main)return;
+ let autoConfirmPath='';
+ function decorate(){if(autoConfirmPath!==path||!state.role)autoConfirmPath='';if(!state.role){closePreview();pref.auto=false;save();return;}if(path==='/')return;const main=document.querySelector('.admin-main');if(!main)return;
   const settingsPage=path==='/printing';
   if(path==='/kitchen'||path==='/cashier'){const work=path==='/kitchen'?'kitchen':'receipt';if(pref.work!==work){pref.work=work;save();}}
   let p=document.getElementById('cp-controls');if(!p){p=document.createElement('section');p.id='cp-controls';p.className='cp-controls';
@@ -754,23 +756,23 @@ window.__startTruckApp=()=>{load();if (cloudConfigured) setInterval(refresh,2500
 
 p.querySelector('#cp-auto')?.addEventListener('change',e=>{if(e.target.checked&&printMode()==='none'){e.target.checked=false;message('目前設定為不列印單據，請先在列印設定選擇列印內容。');return;}if(e.target.checked&&!['/kitchen','/cashier','/preorders'].includes(path)){e.target.checked=false;message('請在廚房出餐或前台結帳頁啟用');return;}if(e.target.checked&&mode()==='system'){e.target.checked=false;pref.auto=false;save();toast('系統列印／AirPrint 需手動確認，不能啟用自動列印。');return;}if(e.target.checked&&!ready()){e.target.checked=false;message('請先到左側「列印設定」連接印表機。');toast('請先到「列印設定」連接印表機，再啟用自動列印。');return;}if(!e.target.checked){pref.auto=false;save();return;}
 e.target.checked=false;
-if(document.getElementById('cp-confirm-auto'))return;
-const dialog=document.createElement('dialog');
-dialog.id='cp-confirm-auto';
-dialog.setAttribute('aria-label','啟用自動列印');
-dialog.innerHTML='<p>啟用後會列印此工作台的待印單，包含較早的訂單。請只在一台裝置啟用。</p><div class="row"><button type="button" class="btn secondary" data-cancel-auto autofocus>取消</button><button type="button" class="btn" data-enable-auto>啟用自動列印</button></div>';
-document.body.append(dialog);
-dialog.addEventListener('close',()=>dialog.remove(),{once:true});
-dialog.querySelector('[data-cancel-auto]').addEventListener('click',()=>dialog.close());
-dialog.querySelector('[data-enable-auto]').addEventListener('click',()=>{
- dialog.close();
- if(!state.role||!ready()||printMode()==='none'||!['/kitchen','/cashier','/preorders'].includes(path)){message('列印設定或連線已變更，請確認後再啟用。');return;}
- pref.auto=true;save();decorate();poll();
-});
-dialog.showModal();});
+autoConfirmPath=path;decorate();});
    for(const [id,key,def] of [['cp-narrow','narrow',false],['cp-cut','cut',true]]){const b=p.querySelector('#'+id);if(b){b.checked=pref[key]??def;b.onchange=()=>{pref[key]=b.checked;save()}}}p.querySelector('#cp-history')?.addEventListener('click',history);
   }
   if(settingsPage){if(windowsPC&&mode()==='windows')ensureWindowsPair();syncPlatformSettings(p);}
+  let confirmation=p.querySelector('#cp-confirm-auto');
+  if(autoConfirmPath===path&&path&&!confirmation){
+   confirmation=document.createElement('div');
+   confirmation.id='cp-confirm-auto';
+   confirmation.innerHTML='<p>啟用後會列印此工作台的待印單，包含較早的訂單。請只在一台裝置啟用。</p><div class="actions"><button type="button" class="btn secondary" data-cancel-auto>取消</button><button type="button" class="btn" data-enable-auto>啟用自動列印</button></div>';
+   p.appendChild(confirmation);
+   confirmation.querySelector('[data-cancel-auto]').onclick=()=>{autoConfirmPath='';confirmation.remove();};
+   confirmation.querySelector('[data-enable-auto]').onclick=()=>{
+    autoConfirmPath='';confirmation.remove();
+    if(!state.role||!allowed()||!ready()||printMode()==='none'||!['/kitchen','/cashier','/preorders'].includes(path)){message('請確認印表機連線、列印內容及工作台權限，再啟用自動列印。');return;}
+    pref.auto=true;save();decorate();message('自動列印已啟用。');poll();
+   };
+  }else if(!autoConfirmPath&&confirmation){confirmation.remove();}
   const auto=p.querySelector('#cp-auto');if(auto)auto.checked=!!pref.auto;const connectionButton=p.querySelector('#cp-connect');if(connectionButton&&windowsPC){const label=bridgeReady?'Windows USB 已連接':'連接 USB 印表機（Windows）';if(connectionButton.textContent!==label)connectionButton.textContent=label;}const stat=p.querySelector('#cp-status');if(stat&&stat.textContent!==lastMessage)stat.textContent=lastMessage;
   if(settingsPage&&lastBill&&kind()==='receipt'){const slot=p.querySelector('#cp-last');if(!slot.firstChild){const b=document.createElement('button');b.className='btn small secondary';b.textContent='列印最近結帳清單';b.onclick=()=>preview(lastBill,'receipt');slot.appendChild(b)}}
   document.querySelectorAll('[data-pre-print]').forEach(button=>{button.onclick=()=>preview(button.dataset.prePrint,button.dataset.preKind);});
@@ -786,6 +788,7 @@ dialog.showModal();});
  function enter(){
   var root=document.documentElement;
   if(document.fullscreenElement||document.webkitFullscreenElement||document.webkitCurrentFullScreenElement)return;
+  if (window.EtSpp || window.AndroidHost) return;
   var method=root.requestFullscreen||root.webkitRequestFullscreen||root.webkitRequestFullScreen;
   if(!method)return;
   try{var result=method.call(root);if(result&&typeof result.catch==='function')result.catch(function(){toast('瀏覽器未允許全螢幕，仍可正常操作工作台。');});}catch(error){toast('無法進入全螢幕，請使用全螢幕按鈕。');}
