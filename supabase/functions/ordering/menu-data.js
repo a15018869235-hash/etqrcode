@@ -84,7 +84,7 @@ globalThis.ET_MENU = [
     "name": "任選5樣單點",
     "category": "任選單點",
     "price": 130,
-    "description": "含5樣20元單點，超額或其他價位按原價加收。",
+    "description": "任選 5 樣單點，不限價位。",
     "available": true
   },
   {
@@ -478,14 +478,18 @@ globalThis.ET_CATEGORIES = ["套餐", "任選單點", "雞肉", "單點"];
 // Package pricing is shared by the guest UI and the order API.
 const packageLimits = {
   'et-a':5,'et-a-smoked':5,'et-b':6,'et-b-smoked':6,
-  'et-c':3,'et-c-smoked':3,'et-d':3,'et-d-smoked':3,'et-mixed-a':5,'et-pick-five':5
+  'et-c':3,'et-c-smoked':3,'et-d':3,'et-d-smoked':3,'et-mixed-a':5
 };
 globalThis.ET_PACKAGE_RULE = id => id === 'et-pick-six'
   ? {count:6, fixed:true}
-  : packageLimits[id] ? {count:packageLimits[id], fixed:false, anyPrice:id !== 'et-pick-five'} : null;
+  : id === 'et-pick-five' ? {count:5, exact:true, anyPrice:true}
+  : packageLimits[id] ? {count:packageLimits[id], anyPrice:true} : null;
 
 globalThis.ET_PACKAGE_PRICE = (product, products, selected = []) => {
   const rule = ET_PACKAGE_RULE(product.id);
+  if (rule?.exact && (!Array.isArray(selected) || selected.length !== rule.count)) {
+    return {error:'請選滿 5 樣單點。'};
+  }
   if (!Array.isArray(selected) || new Set(selected).size !== selected.length ||
       (rule?.fixed ? selected.length !== 6 : !rule && selected.length)) {
     return {error:rule?.fixed ? '請選擇 6 樣 25 元以下的單點。' : '加選餐點格式不正確。'};
